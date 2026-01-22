@@ -1,0 +1,268 @@
+--------------------------------------------------
+-- FLUENT (OFICIAL)
+--------------------------------------------------
+local Fluent = loadstring(game:HttpGet(
+    "https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"
+))()
+
+local SaveManager = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"
+))()
+
+local InterfaceManager = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/InterfaceManager.lua"
+))()
+
+--------------------------------------------------
+-- WINDOW
+--------------------------------------------------
+local Window = Fluent:CreateWindow({
+    Title = "Rift Hub",
+    SubTitle = "", -- 🔥 subtítulo removido
+    TabWidth = 160,
+    Size = UDim2.fromOffset(580, 460),
+    Acrylic = true,
+    Theme = "Dark",
+    MinimizeKey = Enum.KeyCode.LeftControl
+})
+
+--------------------------------------------------
+-- TABS
+--------------------------------------------------
+local Tabs = {
+    Home = Window:AddTab({ Title = "Home", Icon = "home" }),
+    Main = Window:AddTab({ Title = "Main", Icon = "fish" }),
+    Player = Window:AddTab({ Title = "Player", Icon = "user" }),
+    Settings = Window:AddTab({ Title = "Settings", Icon = "settings" })
+}
+
+local Options = Fluent.Options
+
+--------------------------------------------------
+-- SERVICES
+--------------------------------------------------
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Player = Players.LocalPlayer
+local Net = ReplicatedStorage.Packages._Index["sleitnick_net@0.2.0"].net
+
+--------------------------------------------------
+-- VARIÁVEIS
+--------------------------------------------------
+local AutoFish = false
+local AutoSell = false
+
+local AutoEquipSlot = 1
+local AutoFishDelay = 2
+local AutoSellDelay = 10
+
+local FishingThread
+local SellThread
+
+--------------------------------------------------
+-- FUNÇÕES DE PESCA
+--------------------------------------------------
+local function AutoEquip()
+    Net["RE/EquipToolFromHotbar"]:FireServer(AutoEquipSlot)
+end
+
+local function ChargeFishing()
+    Net["RF/ChargeFishingRod"]:InvokeServer(nil, nil, nil, os.clock())
+end
+
+local function StartMinigame()
+    Net["RF/RequestFishingMinigameStarted"]:InvokeServer(
+        -1.233184814453125,
+        0.9999784254415756,
+        os.clock()
+    )
+end
+
+local function FinishFishing()
+    Net["RE/FishingCompleted"]:FireServer()
+end
+
+--------------------------------------------------
+-- AUTOFISH LOOP
+--------------------------------------------------
+local function StartAutoFish()
+    if FishingThread then return end
+
+    FishingThread = task.spawn(function()
+        while AutoFish do
+            AutoEquip()
+            task.wait(AutoFishDelay)
+
+            ChargeFishing()
+            task.wait(1)
+
+            StartMinigame()
+            task.wait(3)
+
+            FinishFishing()
+            task.wait(1)
+        end
+        FishingThread = nil
+    end)
+end
+
+--------------------------------------------------
+-- AUTOSELL LOOP
+--------------------------------------------------
+local function StartAutoSell()
+    if SellThread then return end
+
+    SellThread = task.spawn(function()
+        while AutoSell do
+            Net["RF/SellAllItems"]:InvokeServer()
+            task.wait(AutoSellDelay)
+        end
+        SellThread = nil
+    end)
+end
+
+--------------------------------------------------
+-- HOME
+--------------------------------------------------
+Tabs.Home:AddParagraph({
+    Title = "Rift Hub",
+    Content = [[
+AutoFish
+AutoSell
+Player Utilities
+Fishing Radar
+    ]]
+})
+
+--------------------------------------------------
+-- MAIN
+--------------------------------------------------
+Tabs.Main:AddToggle("AutoFishToggle", {
+    Title = "AutoFish",
+    Default = false
+})
+
+Options.AutoFishToggle:OnChanged(function(v)
+    AutoFish = v
+    if v then StartAutoFish() end
+end)
+
+Tabs.Main:AddSlider("AutoFishDelay", {
+    Title = "Delay do AutoFish",
+    Default = 2,
+    Min = 1,
+    Max = 10,
+    Rounding = 0
+})
+
+Options.AutoFishDelay:OnChanged(function(v)
+    AutoFishDelay = v
+end)
+
+Tabs.Main:AddToggle("AutoSellToggle", {
+    Title = "AutoSell",
+    Default = false
+})
+
+Options.AutoSellToggle:OnChanged(function(v)
+    AutoSell = v
+    if v then StartAutoSell() end
+end)
+
+Tabs.Main:AddSlider("AutoSellDelay", {
+    Title = "Delay do AutoSell",
+    Default = 10,
+    Min = 5,
+    Max = 60,
+    Rounding = 0
+})
+
+Options.AutoSellDelay:OnChanged(function(v)
+    AutoSellDelay = v
+end)
+
+--------------------------------------------------
+-- PLAYER TAB
+--------------------------------------------------
+Tabs.Player:AddSlider("WalkSpeed", {
+    Title = "Velocidade",
+    Default = 16,
+    Min = 16,
+    Max = 200,
+    Rounding = 0
+})
+
+Options.WalkSpeed:OnChanged(function(v)
+    local char = Player.Character
+    if char and char:FindFirstChild("Humanoid") then
+        char.Humanoid.WalkSpeed = v
+    end
+end)
+
+-- FLY
+local Fly = false
+local BV, BG
+
+Tabs.Player:AddToggle("FlyToggle", {
+    Title = "Fly",
+    Default = false
+})
+
+Options.FlyToggle:OnChanged(function(v)
+    Fly = v
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+    if Fly and hrp then
+        BV = Instance.new("BodyVelocity", hrp)
+        BV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+
+        BG = Instance.new("BodyGyro", hrp)
+        BG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+
+        RunService.RenderStepped:Connect(function()
+            if Fly and hrp then
+                BV.Velocity = hrp.CFrame.LookVector * 50
+                BG.CFrame = workspace.CurrentCamera.CFrame
+            end
+        end)
+    else
+        if BV then BV:Destroy() BV = nil end
+        if BG then BG:Destroy() BG = nil end
+    end
+end)
+
+-- FISHING RADAR
+Tabs.Player:AddToggle("FishingRadar", {
+    Title = "Fishing Radar",
+    Default = false
+})
+
+Options.FishingRadar:OnChanged(function(v)
+    Net["RF/UpdateFishingRadar"]:InvokeServer(v)
+end)
+
+--------------------------------------------------
+-- SETTINGS
+--------------------------------------------------
+SaveManager:SetLibrary(Fluent)
+InterfaceManager:SetLibrary(Fluent)
+
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({})
+
+InterfaceManager:SetFolder("RiftHub")
+SaveManager:SetFolder("RiftHub/configs")
+
+InterfaceManager:BuildInterfaceSection(Tabs.Settings)
+SaveManager:BuildConfigSection(Tabs.Settings)
+
+--------------------------------------------------
+-- FINAL
+--------------------------------------------------
+Window:SelectTab(1)
+SaveManager:LoadAutoloadConfig()
+
+print("Rift Hub carregado com sucesso")
